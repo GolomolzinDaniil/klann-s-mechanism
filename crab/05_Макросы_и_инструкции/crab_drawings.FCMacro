@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+"""Create one blank, named SVG drawing template for each PartDesign Body.
+
+The macro does not create views, dimensions, or TechDraw pages and does not
+modify or save the source FCStd document.
+"""
+
+import csv
+import os
+import re
+import time
+import zipfile
+import xml.sax.saxutils as saxutils
+
+import FreeCAD as App
+
+AUTHOR = "Данилов Федор Алексеевич"
+
+
+def clean_filename(value):
+    value = value.strip().replace(" ", "_")
+    value = re.sub(r"[^0-9A-Za-zА-Яа-яЁё_-]+", "_", value)
+    value = re.sub(r"_+", "_", value).strip("_")
+    return value or "detail"
+
+
+def is_purchased(label):
+    name = label.lower()
+    return ("мотор" in name) or ("батар" in name)
+
+
+def make_template_svg(label, designation, material):
+    safe_label = saxutils.escape(label)
+    safe_designation = saxutils.escape(designation)
+    safe_material = saxutils.escape(material)
+    safe_author = saxutils.escape(AUTHOR)
+    return '''<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:freecad="http://www.freecadweb.org/wiki/index.php?title=Svg_Namespace"
+     width="297mm" height="210mm" viewBox="0 0 297 210" version="1.1">
+  <g fill="none" stroke="#000000" stroke-width="0.35">
+    <!-- A4 landscape frame: 20 mm binding margin, 5 mm other margins. -->
+    <rect x="20" y="5" width="272" height="200"/>
+    <rect x="20" y="155" width="82" height="50"/>
+    <path d="M20 164 H102 M20 174 H102 M20 184 H102 M20 194 H102"/>
+    <rect x="107" y="155" width="185" height="50"/>
+    <path d="M107 167 H292 M107 179 H292 M107 191 H292 M107 198 H292"/>
+    <path d="M218 167 V205 M255 179 V205"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" fill="#000000">
+    <g font-size="2.6">
+      <text x="23" y="160">ШАБЛОН ЧЕРТЕЖА ДЕТАЛИ</text>
+      <text x="23" y="171">Виды и размеры добавить в FreeCAD.</text>
+      <text x="23" y="181">Проверить размеры перед выпуском.</text>
+      <text x="23" y="191">Масштаб указать после компоновки.</text>
+      <text x="23" y="201">Формат A4, 1-й угол проекций (ЕСКД).</text>
+    </g>
+    <g font-size="2.4">
+      <text x="110" y="159">НАИМЕНОВАНИЕ</text>
+      <text x="110" y="165" font-size="3.1"
+            textLength="104" lengthAdjust="spacingAndGlyphs">{0}</text>
+      <text x="221" y="159">ОБОЗНАЧЕНИЕ</text>
+      <text x="221" y="165" font-size="3.0">{1}</text>
+      <text x="110" y="172">МАТЕРИАЛ / ИЗГОТОВЛЕНИЕ</text>
+      <text x="110" y="177" font-size="2.8"
+            textLength="104" lengthAdjust="spacingAndGlyphs">{2}</text>
+      <text x="221" y="172">МАСШТАБ</text>
+      <text x="221" y="177" font-size="3.0">_____</text>
+      <text x="110" y="184">ВЫПОЛНИЛ</text>
+      <text x="110" y="189" font-size="2.8">{3}</text>
+      <text x="155" y="184">ПРОВЕРИЛ</text>
+      <text x="155" y="189">________________</text>
+      <text x="221" y="184">ЛИСТ</text>
+      <text x="221" y="189">1 / 1</text>
+      <text x="110" y="196">ДАТА</text>
+      <text x="128" y="196">____________</text>
+      <text x="155" y="196">ФОРМАТ A4</text>
+      <text x="221" y="196">КРАБ</text>
+      <text x="110" y="203">СТАДИЯ</text>
+      <text x="128" y="203">____________</text>
+    </g>
+  </g>
+</svg>
+'''.format(safe_label, safe_designation, safe_material, safe_author)
+
+
+def main():
+    source_doc = App.ActiveDocument
+    if source_doc is None:
+        raise RuntimeError("Сначала откройте crab.FCStd в FreeCAD.")
+
+    # Include every PartDesign Body, even if its current Shape is empty or
+    # invalid. The requested output is a title-block template, not a view.
+    bodies = [obj for obj in source_doc.Objects
+              if getattr(obj, "TypeId", "") == "PartDesign::Body"]
+    if not bodies:
+        raise RuntimeError("В открытом документе не найдены детали PartDesign Body.")
+
+    base_dir = (os.path.dirname(source_doc.FileName)
+                if source_doc.FileName else os.path.expanduser("~"))
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    out_dir = os.path.join(base_dir, "crab_drawing_templates_" + stamp)
+    svg_dir = os.path.join(out_dir, "SVG")
+    os.makedirs(svg_dir)
+
+    index_path = os.path.join(out_dir, "Список_шаблонов.csv")
+    readme_path = os.path.join(out_dir, "ПРОЧИТАТЬ.txt")
+    zip_path = os.path.join(out_dir, "Шаблоны_чертежей_crab.zip")
+    progress_path = os.path.join(out_dir, "Ход_выполнения.txt")
+    rows = []
+    errors = []
+    svg_paths = []
+
+    with open(index_path, "w", newline="", encoding="utf-8-sig") as csv_file:
+        writer = csv.writer(csv_file, delimiter=";")
+        writer.writerow(["№", "Имя объекта", "Деталь", "Обозначение", "Шаблон SVG"])
+
+        for index, body in enumerate(bodies, 1):
+            label = str(body.Label or body.Name)
+            designation = "CRAB-DET-{:03d}".format(index)
+            material = ("Покупное изделие" if is_purchased(label)
+                        else "PLA, FDM-печать")
+            filename = "{:03d}_{}.svg".format(index, clean_filename(label))
+            svg_path = os.path.join(svg_dir, filename)
+            message = "[{}/{}] Шаблон: {}".format(index, len(bodies), label)
+
+            try:
+                svg_source = make_template_svg(label, designation, material)
+                with open(svg_path, "w", encoding="utf-8") as svg_file:
+                    svg_file.write(svg_source)
+                rows.append([index, body.Name, label, designation,
+                             os.path.relpath(svg_path, out_dir)])
+                writer.writerow(rows[-1])
+                csv_file.flush()
+                svg_paths.append(svg_path)
+            except Exception as exc:
+                errors.append("{}: {}".format(label, exc))
+                message += " — ОШИБКА: {}".format(exc)
+
+            with open(progress_path, "a", encoding="utf-8") as progress:
+                progress.write(message + "\n")
+            App.Console.PrintMessage(message + "\n")
+
+    with open(readme_path, "w", encoding="utf-8") as readme:
+        readme.write(
+            "SVG-шаблоны чертежей для crab.FCStd\n\n"
+            "Создан отдельный лист A4 для каждого PartDesign Body из модели.\n"
+            "В штампе заполнены название детали, обозначение, материал/изготовление\n"
+            "и поле «Выполнил: Данилов Федор Алексеевич».\n"
+            "Виды и размеры намеренно не создаются. Каждый файл SVG можно выбрать\n"
+            "как шаблон страницы TechDraw, после чего добавить виды детали вручную.\n"
+            "Исходный файл crab.FCStd макрос не изменяет и не сохраняет.\n"
+        )
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in svg_paths:
+            archive.write(path, os.path.relpath(path, out_dir))
+        archive.write(index_path, os.path.basename(index_path))
+        archive.write(readme_path, os.path.basename(readme_path))
+        archive.write(progress_path, os.path.basename(progress_path))
+
+    summary = "Создано SVG-шаблонов: {} из {} деталей.\nПапка: {}".format(
+        len(svg_paths), len(bodies), out_dir)
+    if errors:
+        summary += "\nОшибки ({}):\n{}".format(len(errors), "\n".join(errors[:10]))
+    App.Console.PrintMessage(summary + "\n")
+    try:
+        from PySide import QtWidgets
+    except ImportError:
+        from PySide6 import QtWidgets
+    try:
+        QtWidgets.QMessageBox.information(None, "Шаблоны чертежей crab", summary)
+    except Exception:
+        pass
+
+
+try:
+    main()
+except Exception as error:
+    App.Console.PrintError("Ошибка макроса шаблонов: {}\n".format(error))
+    try:
+        from PySide import QtWidgets
+    except ImportError:
+        from PySide6 import QtWidgets
+    try:
+        QtWidgets.QMessageBox.critical(None, "Ошибка макроса", str(error))
+    except Exception:
+        pass

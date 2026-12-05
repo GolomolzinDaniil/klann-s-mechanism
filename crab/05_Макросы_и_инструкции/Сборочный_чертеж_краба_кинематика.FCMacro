@@ -1,0 +1,418 @@
+# -*- coding: utf-8 -*-
+"""Build kinematics-oriented A3 assembly drawings and a separate BOM for crab.FCStd."""
+import os, re, csv, time, math, json
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+import TechDraw
+import TechDrawGui
+import xml.sax.saxutils as saxutils
+
+SOURCE = '/home/fedosdan2/Study/Mechanic/crab.FCStd'
+PARTS_CSV = '/home/fedosdan2/Study/Mechanic/Чертежи/Комплект_чертежей_краба_20261025/Соответствие_деталей.csv'
+AUTHOR = 'Данилов Федор Алексеевич'
+AXES = [
+    ('A', (-40.00, -12.00)),
+    ('B', (-27.00, 15.00)),
+    ('C', (-70.64, 10.35)),
+    ('D', (-55.98, 22.76)),
+    ('E', (-51.32, 5.18)),
+    ('F', (-32.00, 0.00)),
+    ('G', (-10.00, 0.00)),
+]
+KIN_LINKS = [
+    ('AB', 30.0, 'опорное звено'),
+    ('AE', 20.6, 'звено 1.2'),
+    ('CE', 20.0, 'звено 1.1'),
+    ('EF', 20.0, 'звено 1.1'),
+    ('CD', 19.2, 'звено 1.4'),
+    ('DB', 30.0, 'звено 1.3'),
+    ('FG', 22.0, 'межосевое расстояние шестерён'),
+]
+
+
+def safe_name(value):
+    value = value.strip().replace(' ', '_')
+    value = re.sub(r'[^0-9A-Za-zА-Яа-яЁё_-]+', '_', value)
+    value = re.sub(r'_+', '_', value).strip('_')
+    return value or 'Чертеж'
+
+
+def template_svg(title, note, overlay='', sheet_label='1 / 4'):
+    title = saxutils.escape(title); note = saxutils.escape(note)
+    author = saxutils.escape(AUTHOR)
+    return '''<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" version="1.1">
+ <g fill="none" stroke="#000" stroke-width="0.35">
+  <rect x="20" y="5" width="395" height="287"/>
+  <rect x="230" y="237" width="185" height="55"/>
+  <path d="M230 249 H415 M230 261 H415 M230 273 H415 M230 283 H415 M332 249 V292 M375 261 V292 M280 273 V292"/>
+ </g>
+ <g font-family="DejaVu Sans, sans-serif" fill="#000">
+  <text x="23" y="13" font-size="4.4" font-weight="bold">{0}</text>
+  <text x="23" y="20" font-size="2.8">{1}</text>
+  <text x="233" y="244" font-size="2.5">ИЗДЕЛИЕ</text><text x="270" y="244" font-size="3.2">КРАБ</text>
+  <text x="335" y="244" font-size="2.5">ОБОЗНАЧЕНИЕ</text><text x="378" y="244" font-size="2.8">КР-СБ</text>
+  <text x="233" y="256" font-size="2.5">НАИМЕНОВАНИЕ ЧЕРТЕЖА</text>
+  <text x="233" y="259" font-size="3.0" textLength="96" lengthAdjust="spacingAndGlyphs">{0}</text>
+  <text x="335" y="256" font-size="2.5">ФОРМАТ</text><text x="378" y="259" font-size="3.0">A3</text>
+  <text x="233" y="268" font-size="2.5">ВЫПОЛНИЛ</text><text x="233" y="272" font-size="2.8" textLength="96" lengthAdjust="spacingAndGlyphs">{2}</text>
+  <text x="335" y="268" font-size="2.5">МАСШТАБ</text><text x="378" y="272" font-size="3.0">СМ. ВИДЫ</text>
+  <text x="233" y="280" font-size="2.5">ПРОЕКЦИЯ</text><text x="282" y="280" font-size="2.5">ЕСКД, 1-Й УГОЛ</text>
+  <text x="335" y="280" font-size="2.5">ЛИСТ</text><text x="378" y="280" font-size="3.0">{3}</text>
+  <text x="233" y="289" font-size="2.3">ОСИ И ПОЗИЦИИ — ПО CAD-МОДЕЛИ</text>
+ </g>
+ {4}
+</svg>'''.format(title, note, author, sheet_label, overlay)
+
+
+def dot(a, b):
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def projection_frame(source, direction):
+    dx, dy, dz = direction
+    length = math.sqrt(dx*dx + dy*dy + dz*dz)
+    d = (dx/length, dy/length, dz/length)
+    up_ref = (0.0, 1.0, 0.0) if abs(d[2]) > 0.95 else (0.0, 0.0, 1.0)
+    q = dot(up_ref, d)
+    up = tuple(up_ref[i] - q*d[i] for i in range(3))
+    length = math.sqrt(dot(up, up))
+    up = tuple(v/length for v in up)
+    right = (up[1]*d[2]-up[2]*d[1], up[2]*d[0]-up[0]*d[2], up[0]*d[1]-up[1]*d[0])
+    vals_r, vals_u = [], []
+    for obj in source:
+        box = obj.Shape.BoundBox
+        for x in (box.XMin, box.XMax):
+            for y in (box.YMin, box.YMax):
+                for z in (box.ZMin, box.ZMax):
+                    vals_r.append(x*right[0] + y*right[1] + z*right[2])
+                    vals_u.append(x*up[0] + y*up[1] + z*up[2])
+    if not vals_r:
+        vals_r, vals_u = [-50.0, 50.0], [-50.0, 50.0]
+    return right, up, min(vals_r), max(vals_r), min(vals_u), max(vals_u)
+
+
+def view_scale(source, direction, name):
+    frame = projection_frame(source, direction)
+    width = max(frame[3] - frame[2], 1.0)
+    height = max(frame[5] - frame[4], 1.0)
+    area_w, area_h = (170.0, 115.0)
+    if name.endswith('Iso'):
+        area_w, area_h = (170.0, 70.0)
+    return max(0.05, min(area_w / width, area_h / height))
+
+
+def project_to_svg(point, source, direction, center_x, center_y, scale):
+    frame = projection_frame(source, direction)
+    right, up, rmin, rmax, umin, umax = frame
+    r = point[0]*right[0] + point[1]*right[1] + point[2]*right[2]
+    u = point[0]*up[0] + point[1]*up[1] + point[2]*up[2]
+    return (center_x + (r-(rmin+rmax)/2.0)*scale,
+            297.0 - (center_y + (u-(umin+umax)/2.0)*scale))
+
+
+def svg_line(x1, y1, x2, y2, color='#111', width=0.38):
+    return '<path d="M{:.2f},{:.2f} L{:.2f},{:.2f}" fill="none" stroke="{}" stroke-width="{}"/>'.format(x1, y1, x2, y2, color, width)
+
+
+def callout_overlay(source, position_ids, label_to_pos, pos_to_body, direction, center_x, center_y, scale, name):
+    if not position_ids:
+        return ''
+    frame = projection_frame(source, direction)
+    width = (frame[3]-frame[2])*scale
+    height = (frame[5]-frame[4])*scale
+    left = center_x-width/2.0
+    top = 297.0-(center_y+height/2.0)
+    n = len(position_ids)
+    bubble_y = max(9.5, top-6.8)
+    items = []
+    for i, pos in enumerate(position_ids):
+        obj = pos_to_body.get(pos)
+        if obj is None or obj not in source:
+            continue
+        try:
+            c = obj.Shape.CenterOfMass
+            target_point = (c.x, c.y, c.z)
+        except Exception:
+            b = obj.Shape.BoundBox
+            target_point = ((b.XMin+b.XMax)/2.0, (b.YMin+b.YMax)/2.0, (b.ZMin+b.ZMax)/2.0)
+        tx, ty = project_to_svg(target_point, source, direction, center_x, center_y, scale)
+        bx = left + (i+1)*width/(n+1.0)
+        by = bubble_y
+        items.append(svg_line(bx, by+3.6, tx, ty, '#111', 0.32))
+        angle = math.atan2(ty-(by+3.6), tx-bx)
+        alen, aw = 1.7, 1.0
+        p1=(tx,ty)
+        p2=(tx-alen*math.cos(angle)-aw*math.sin(angle), ty-alen*math.sin(angle)+aw*math.cos(angle))
+        p3=(tx-alen*math.cos(angle)+aw*math.sin(angle), ty-alen*math.sin(angle)-aw*math.cos(angle))
+        items.append('<polygon points="{:.2f},{:.2f} {:.2f},{:.2f} {:.2f},{:.2f}" fill="#111"/>'.format(p1[0],p1[1],p2[0],p2[1],p3[0],p3[1]))
+        items.append('<circle cx="{:.2f}" cy="{:.2f}" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/>'.format(bx,by))
+        items.append('<text x="{:.2f}" y="{:.2f}" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">{}</text>'.format(bx,by+0.1,pos))
+    return '<g id="позиции">' + ''.join(items) + '</g>'
+
+
+def kinematic_overlay(source, direction, center_x, center_y, scale):
+    palette = '#006a83'
+    items = ['<g id="кинематические-оси" font-family="DejaVu Sans, sans-serif">']
+    offsets = {'A':(5,-5),'B':(5,-5),'C':(-7,-5),'D':(6,5),'E':(6,6),'F':(-7,5),'G':(10,-5)}
+    for name, (x, z) in AXES:
+        tx, ty = project_to_svg((x, 0.0, z), source, direction, center_x, center_y, scale)
+        dx, dy = offsets[name]
+        bx, by = tx+dx, ty+dy
+        items.append('<path d="M{:.2f},{:.2f} h-2.2 m4.4,0 h2.2 m-2.2,-2.2 v4.4" fill="none" stroke="{}" stroke-width="0.38"/>'.format(tx,ty,palette))
+        items.append(svg_line(tx,ty,bx,by,palette,0.32))
+        items.append('<circle cx="{:.2f}" cy="{:.2f}" r="2.7" fill="#fff" stroke="{}" stroke-width="0.45"/>'.format(bx,by,palette))
+        items.append('<text x="{:.2f}" y="{:.2f}" text-anchor="middle" dominant-baseline="central" font-size="3.0" font-weight="bold" fill="{}">{}</text>'.format(bx,by+0.1,palette,name))
+    # Conditional clockwise direction at the input gear center G; no trajectory is drawn.
+    gx, gy = project_to_svg((-10.0,0.0,0.0), source, direction, center_x, center_y, scale)
+    r=6.0; a1=math.radians(135); a2=math.radians(45)
+    sx,sy=gx+r*math.cos(a1),gy+r*math.sin(a1)
+    ex,ey=gx+r*math.cos(a2),gy+r*math.sin(a2)
+    items.append('<path d="M{:.2f},{:.2f} A{:.2f},{:.2f} 0 1 1 {:.2f},{:.2f}" fill="none" stroke="#a02020" stroke-width="0.55"/>'.format(sx,sy,r,r,ex,ey))
+    tip_angle=math.radians(135)
+    bx,by=ex-2.0*math.cos(tip_angle),ey-2.0*math.sin(tip_angle)
+    px,py=-math.sin(tip_angle),math.cos(tip_angle)
+    items.append('<polygon points="{:.2f},{:.2f} {:.2f},{:.2f} {:.2f},{:.2f}" fill="#a02020"/>'.format(ex,ey,bx+0.85*px,by+0.85*py,bx-0.85*px,by-0.85*py))
+    items.append('<text x="{:.2f}" y="{:.2f}" font-size="2.8" fill="#a02020">ωвх</text>'.format(gx+7.0,gy+9.0))
+    items.append('</g>')
+
+    # Kinematic axes in the model's global X/Z projection and center distances.
+    x0,y0=248,26
+    items.append('<g id="параметры-кинематики" font-family="DejaVu Sans, sans-serif" fill="#003b4d" stroke="{}">'.format(palette))
+    items.append('<rect x="{}" y="{}" width="160" height="67" fill="#fff" stroke-width="0.42"/>'.format(x0,y0))
+    items.append('<text x="{}" y="{}" font-size="3.2" font-weight="bold" stroke="none">ОСИ И МЕЖОСЕВЫЕ РАЗМЕРЫ, мм</text>'.format(x0+3,y0+6))
+    coords=AXES
+    for i,(name,(x,z)) in enumerate(coords):
+        col=0 if i<4 else 1
+        row=i if i<4 else i-4
+        tx=x0+4+col*78; ty=y0+13+row*5.0
+        items.append('<text x="{}" y="{}" font-size="2.7" stroke="none">{}: X={:.1f}; Z={:.1f}</text>'.format(tx,ty,name,x,z))
+    items.append('<path d="M{} {} H{}" stroke-width="0.25"/>'.format(x0+3,y0+36,x0+157))
+    length_lines=['AB 30,0 (рама)','AE 20,6','CE 20,0','EF 20,0','CD 19,2','DB 30,0','FG 22,0 (шестерни)']
+    for i,t in enumerate(length_lines):
+        col=0 if i<4 else 1
+        row=i if i<4 else i-4
+        items.append('<text x="{}" y="{}" font-size="2.6" stroke="none">{}</text>'.format(x0+4+col*78,y0+42+row*5.2,saxutils.escape(t)))
+    items.append('<text x="{}" y="{}" font-size="2.25" stroke="none">X/Z — координаты центров отверстий в CAD, начало модели; размеры округлены до 0,1 мм.</text>'.format(x0+3,y0+64))
+    items.append('</g>')
+    return ''.join(items)
+
+
+def add_spec_overlay(rows):
+    x0,y0,w=20.0,27.0,395.0
+    header_h,row_h=9.0,10.4
+    cols=[18.0,73.0,258.0,283.0]
+    total=header_h+row_h*len(rows)
+    out=['<g id="спецификация" font-family="DejaVu Sans, sans-serif" fill="#000" stroke="#000" stroke-width="0.28">']
+    out.append('<rect x="{}" y="{}" width="{}" height="{}" fill="#fff"/>'.format(x0,y0,w,total))
+    for col in cols:
+        out.append('<path d="M{} {} V{}"/>'.format(x0+col,y0,y0+total))
+    out.append('<path d="M{} {} H{}"/>'.format(x0,y0+header_h,x0+w))
+    headings=[('Поз.',x0+2),('Обозначение',x0+cols[0]+2),('Наименование',x0+cols[1]+2),('Кол.',x0+cols[2]+2),('Примечание',x0+cols[3]+2)]
+    for text,x in headings:
+        out.append('<text x="{}" y="{}" font-size="3.2" font-weight="bold" stroke="none">{}</text>'.format(x,y0+6,saxutils.escape(text)))
+    for i,row in enumerate(rows):
+        yy=y0+header_h+row_h*i
+        out.append('<path d="M{} {} H{}"/>'.format(x0,yy+row_h,x0+w))
+        values=[str(row['pos']),row['designation'],row['title'],str(row['qty']),row['note']]
+        xs=[x0+2,x0+cols[0]+2,x0+cols[1]+2,x0+cols[2]+3,x0+cols[3]+2]
+        sizes=[3.1,2.9,3.25,3.1,2.65]
+        for value,x,fs in zip(values,xs,sizes):
+            out.append('<text x="{}" y="{}" font-size="{}" stroke="none">{}</text>'.format(x,yy+6.5,fs,saxutils.escape(value)))
+    out.append('<text x="20" y="{}" font-size="2.65" stroke="none">Поз. 16 и 17 (втулки) внесены в спецификацию, но не показаны на сборочных видах: в исходной CAD-модели они находятся отдельно от шарниров.</text>'.format(y0+total+7))
+    out.append('</g>')
+    return ''.join(out)
+
+
+def add_view(doc,page,source,scale_source,data):
+    name, direction, x, y, caption = data['name'], data['direction'], data['x'], data['y'], data['caption']
+    view=doc.addObject('TechDraw::DrawViewPart',name)
+    page.addView(view)
+    view.Source=source if isinstance(source,list) else [source]
+    view.Direction=App.Vector(*direction)
+    frame=projection_frame(scale_source,direction)
+    view.XDirection=App.Vector(*frame[0])
+    view.Caption=caption
+    view.ScaleType='Custom'
+    view.Scale=view_scale(scale_source,direction,name)
+    view.X=x; view.Y=y
+    return view
+
+
+def add_sheet(doc,out_dir,index,title,note,source,viewdata,positions,label_map,pos_to_body,kinematic=False,spec_rows=None):
+    page_name='CrabAssemblyPage{:02d}'.format(index)
+    page=doc.addObject('TechDraw::DrawPage',page_name)
+    template=doc.addObject('TechDraw::DrawSVGTemplate','CrabAssemblyTemplate{:02d}'.format(index))
+    overlay=''
+    for vd in viewdata:
+        scale=view_scale(source,vd['direction'],vd['name'])
+        overlay+=callout_overlay(source,vd.get('positions',[]),label_map,pos_to_body,vd['direction'],vd['x'],vd['y'],scale,vd['name'])
+        if kinematic and vd['name']=='LegSide':
+            overlay+=kinematic_overlay(source,vd['direction'],vd['x'],vd['y'],scale)
+    if spec_rows is not None:
+        overlay+=add_spec_overlay(spec_rows)
+    svg_path=os.path.join(out_dir,'{:02d}_{}.svg'.format(index,safe_name(title)))
+    with open(svg_path,'w',encoding='utf-8') as f:
+        f.write(template_svg(title,note,overlay,'{} / 4'.format(index)))
+    template.Template=svg_path
+    page.Template=template
+    page.Visibility=False; page.Visibility=True
+    projection_source=source
+    if source and index==3:
+        projection_source=doc.addObject('Part::Feature','AssemblyProjection{:02d}'.format(index))
+        projection_source.Label='Геометрия проекций листа {:02d}'.format(index)
+        projection_source.Shape=Part.makeCompound([obj.Shape for obj in source])
+        projection_source.ViewObject.Visibility=True
+        projection_source.ViewObject.Transparency=0
+    for vd in viewdata:
+        add_view(doc,page,projection_source,source,vd)
+    doc.recompute(); Gui.updateGui(); doc.recompute()
+    return page
+
+
+def read_part_rows():
+    with open(PARTS_CSV,'r',encoding='utf-8-sig',newline='') as f:
+        data=list(csv.DictReader(f,delimiter=';'))
+    rows=[]; label_map={}; pos_to_body={}
+    for r in data:
+        pos=int(r['№ чертежа'])
+        labels=[v.strip() for v in r['Объекты модели, объединённые по геометрии'].split('|')]
+        note='Покупное; габарит по CAD' if 'Покупное' in r['Материал/тип'] else 'PLA, FDM'
+        item={'pos':pos,'designation':r['Обозначение'],'title':r['Наименование на листе'],'qty':int(r['Экземпляров модели']),'note':note,
+              'pdf_detail':r['PDF'],'labels':labels}
+        rows.append(item)
+        for label in labels: label_map[label.lower()]=pos
+    return rows,label_map,pos_to_body
+
+
+def main():
+    doc=App.openDocument(SOURCE)
+    doc.recompute()
+    bodies=[]
+    for obj in doc.Objects:
+        if getattr(obj,'TypeId','')!='PartDesign::Body': continue
+        try:
+            if obj.Shape.isNull(): continue
+            bodies.append(obj)
+        except Exception: continue
+    if len(bodies)!=63:
+        raise RuntimeError('Ожидалось 63 тела модели, получено {}.'.format(len(bodies)))
+    spec_rows,label_map,pos_to_body=read_part_rows()
+    for obj in bodies:
+        pos=label_map.get(obj.Label.lower())
+        if pos is not None and pos not in pos_to_body:
+            pos_to_body[pos]=obj
+    if len(spec_rows)!=17 or sum(r['qty'] for r in spec_rows)!=63:
+        raise RuntimeError('Таблица деталей не совпала с составом модели: проверьте CSV деталей.')
+
+    leg=[]; drive=[]
+    leg_prefix='нога право перед 1.'
+    leg_accessories={'крут шестерня право','шестерня право 1','стенка право внутреняя','стенка право внешняя'}
+    drive_accessories={'мотор','батарейка','шестерня мотора 1','шестерня мотора 2','штырь кручения',
+                       'крут шестерня право','крут шестерня лево','шестерня право 1','шестерня лево',
+                       'стенка право внутреняя','стенка лево внутреняя','стенка право внешняя','стенка лево внешняя'}
+    for obj in bodies:
+        label=obj.Label.lower()
+        if label.startswith(leg_prefix) or label in leg_accessories:
+            leg.append(obj)
+        if label in drive_accessories:
+            drive.append(obj)
+    general=[obj for obj in bodies if 'втулка' not in obj.Label.lower()]
+    if len(leg)<8 or len(drive)<8 or len(general)<40:
+        raise RuntimeError('Не удалось собрать ожидаемые подузлы: нога={}, привод={}, общий={}.'.format(len(leg),len(drive),len(general)))
+
+    root=os.path.dirname(SOURCE)
+    folder=os.path.join(root,'Сборочные_чертежи_краба_кинематика_20261025')
+    os.makedirs(folder,exist_ok=True)
+    copy_path=os.path.join(folder,'Краб_сборочные_чертежи.FCStd')
+    if os.path.exists(copy_path):
+        os.remove(copy_path)
+    doc.saveAs(copy_path)
+
+    side=(0,-1,0); top=(0,0,1); iso=(1,-1,1)
+    leg_views=[
+        {'name':'LegSide','direction':side,'x':120,'y':165,'caption':'Вид сбоку'},
+        {'name':'LegTop','direction':top,'x':310,'y':150,'caption':'Вид сверху'},
+        {'name':'LegIso','direction':iso,'x':120,'y':65,'caption':'Вид сверху по диагонали'},
+    ]
+    drive_views=[
+        {'name':'DriveSide','direction':side,'x':120,'y':165,'caption':'Вид сбоку'},
+        {'name':'DriveTop','direction':top,'x':310,'y':165,'caption':'Вид сверху'},
+        {'name':'DriveIso','direction':iso,'x':120,'y':65,'caption':'Вид сверху по диагонали'},
+    ]
+    full_views=[
+        {'name':'CrabSide','direction':side,'x':120,'y':165,'caption':'Вид сбоку'},
+        {'name':'CrabTop','direction':top,'x':310,'y':165,'caption':'Вид сверху'},
+        {'name':'CrabIso','direction':iso,'x':120,'y':65,'caption':'Вид сверху по диагонали'},
+    ]
+    leg_pos={11,12,13,14,15}
+    drive_pos={2,3,4,5,6,8,9}
+    full_pos={1,7,10}
+    leg_views[0]['positions']=[11,12]
+    leg_views[1]['positions']=[13]
+    leg_views[2]['positions']=[14,15]
+    drive_views[0]['positions']=[2,3,4]
+    drive_views[1]['positions']=[5,6]
+    drive_views[2]['positions']=[8,9]
+    full_views[0]['positions']=[1]
+    full_views[1]['positions']=[7]
+    full_views[2]['positions']=[10]
+
+    pages=[]
+    pages.append(add_sheet(doc,folder,1,'МЕХАНИЗМ ОДНОЙ НОГИ',
+        'Поворотные оси A–G и расчётные межосевые размеры нанесены по CAD-геометрии. Втулки, размещённые отдельно, оставлены только в спецификации.',
+        leg,leg_views,leg_pos,label_map,pos_to_body,kinematic=True))
+    pages.append(add_sheet(doc,folder,2,'ПРИВОД ВНУТРИ КОРПУСА',
+        'Половины оболочки сняты для обзора: двигатель, батарея, зубчатая передача и опорные стенки.',
+        drive,drive_views,drive_pos,label_map,pos_to_body))
+    pages.append(add_sheet(doc,folder,3,'ОБЩАЯ СБОРКА КРАБА',
+        'Общий вид собранной модели; позиции для спецификации распределены по листам узлов без повторения.',
+        general,full_views,full_pos,label_map,pos_to_body))
+    pages.append(add_sheet(doc,folder,4,'СПЕЦИФИКАЦИЯ',
+        'Сгруппировано по 17 уникальным типам деталей; количество сверено по 63 экземплярам модели.',
+        [],[],set(),label_map,pos_to_body,spec_rows=spec_rows))
+
+    doc.recompute(); Gui.updateGui(); doc.recompute(); doc.save()
+    pdf_names=['01_Механизм_одной_ноги.pdf','02_Привод_внутри_корпуса.pdf','03_Общая_сборка_краба.pdf','04_Спецификация.pdf']
+    for page,name in zip(pages,pdf_names):
+        TechDrawGui.exportPageAsPdf(page,os.path.join(folder,name))
+
+    with open(os.path.join(folder,'Спецификация.csv'),'w',encoding='utf-8-sig',newline='') as f:
+        w=csv.writer(f,delimiter=';')
+        w.writerow(['Поз.','Обозначение','Наименование','Количество','Примечание','Чертёж детали','Объекты модели'])
+        for row in spec_rows:
+            w.writerow([row['pos'],row['designation'],row['title'],row['qty'],row['note'],row['pdf_detail'],' | '.join(row['labels'])])
+    with open(os.path.join(folder,'Кинематические_параметры.csv'),'w',encoding='utf-8-sig',newline='') as f:
+        w=csv.writer(f,delimiter=';')
+        w.writerow(['Параметр','Значение, мм','Примечание'])
+        for name,(x,z) in AXES:
+            w.writerow(['Ось '+name,'X={:.2f}; Z={:.2f}'.format(x,z),'Координаты проекции сбоку относительно начала модели'])
+        for name,length,note in KIN_LINKS:
+            w.writerow(['Межосевое '+name,'{:.1f}'.format(length),note+'; округлено по CAD'])
+    frame=projection_frame(leg,side)
+    with open('/tmp/crab_kinematic_view_meta.json','w',encoding='utf-8') as f:
+        json.dump({'center_x':120.0,'center_y':165.0,'scale':view_scale(leg,side,'LegSide'),
+                   'right':frame[0],'up':frame[1],'rmin':frame[2],'rmax':frame[3],
+                   'umin':frame[4],'umax':frame[5],'axes':AXES},f)
+    with open(os.path.join(folder,'ПРОЧИТАТЬ.txt'),'w',encoding='utf-8') as f:
+        f.write('СБОРOЧНЫЕ ЧЕРТЕЖИ И СПЕЦИФИКАЦИЯ КРАБА\n\n')
+        f.write('В комплекте четыре листа A3 PDF: механизм одной ноги, привод внутри корпуса, общая сборка и отдельная спецификация.\n')
+        f.write('Виды на первых трёх листах: сбоку, сверху и сверху по диагонали; масштабы автоматически подобраны отдельно.\n')
+        f.write('Нумерация сквозная по обозначениям CRAB-DET-001—017 и совпадает с комплектом чертежей деталей. Позиции на сборочных видах не повторяются.\n')
+        f.write('Поз. 16 и 17 (втулки, по 8 шт.) есть в спецификации, но не нанесены на виды: в исходной модели они размещены отдельно от шарниров.\n')
+        f.write('На листе механизма ноги точки A–G обозначают центры осей/отверстий. Их координаты X/Z и межосевые расстояния даны по CAD в миллиметрах; значения округлены до 0,1 мм. Направление вращения на входе показано условно по часовой стрелке. Траектория не нанесена.\n')
+        f.write('CAD-модель задаёт одно положение сборки. Кинематические связи, люфты, массы, инерции и паспортная скорость двигателя в модели не заданы; для расчёта динамики эти параметры нужно определить отдельно.\n')
+        f.write('Исходный файл crab.FCStd не перезаписывался. В этой папке лежит отдельная копия с четырьмя страницами TechDraw.\n')
+    App.Console.PrintMessage('Создан комплект сборочных PDF и спецификация: {}\n'.format(folder))
+    App.Console.PrintMessage('Базовая модель: {} тел; 17 позиций; количество: {}.\n'.format(len(bodies),sum(r['qty'] for r in spec_rows)))
+    App.closeDocument(doc.Name)
+    os._exit(0)
+
+
+try:
+    main()
+except Exception:
+    import traceback
+    App.Console.PrintError(traceback.format_exc())
+    os._exit(1)

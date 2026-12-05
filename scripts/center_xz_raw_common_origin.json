@@ -1,0 +1,30 @@
+{
+  "method": "median pairwise scale and best-fit 2D orientation, translated so photo G coincides with CAD G",
+  "scale_px_per_mm": 4.106744718720273,
+  "G_CAD_XZ_mm": [
+    -10.0,
+    0.0
+  ],
+  "G_photo_px": [
+    478.30181884765625,
+    851.1373901367188
+  ],
+  "center_photo_px": [
+    528.3812866210938,
+    861.7938232421875
+  ],
+  "center_photo_XZ_mm": [
+    1.8786176393127985,
+    3.78631859996461
+  ],
+  "CAD_projected_area_center_XZ_mm": [
+    -8.044,
+    1.931
+  ],
+  "delta_XZ_mm": [
+    9.922617639312799,
+    1.85531859996461
+  ],
+  "absolute_center_offset_mm": 10.094580126155627,
+  "note": "Approximate similarity calibration; origin is aligned at G and grid axes are aligned to CAD XZ."
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" version="1.1">
+ <g fill="none" stroke="#000" stroke-width="0.35">
+  <rect x="20" y="5" width="395" height="287"/>
+  <rect x="230" y="237" width="185" height="55"/>
+  <path d="M230 249 H415 M230 261 H415 M230 273 H415 M230 283 H415 M332 249 V292 M375 261 V292 M280 273 V292"/>
+ </g>
+ <g font-family="DejaVu Sans, sans-serif" fill="#000">
+  <text x="23" y="13" font-size="4.4" font-weight="bold">ОБЩАЯ СБОРКА КРАБА</text>
+  <text x="23" y="20" font-size="2.8">Общий вид собранной модели; позиции для спецификации распределены по листам узлов без повторения.</text>
+  <text x="233" y="244" font-size="2.5">ИЗДЕЛИЕ</text><text x="270" y="244" font-size="3.2">КРАБ</text>
+  <text x="335" y="244" font-size="2.5">ОБОЗНАЧЕНИЕ</text><text x="378" y="244" font-size="2.8">КР-СБ</text>
+  <text x="233" y="256" font-size="2.5">НАИМЕНОВАНИЕ ЧЕРТЕЖА</text>
+  <text x="233" y="259" font-size="3.0" textLength="96" lengthAdjust="spacingAndGlyphs">ОБЩАЯ СБОРКА КРАБА</text>
+  <text x="335" y="256" font-size="2.5">ФОРМАТ</text><text x="378" y="259" font-size="3.0">A3</text>
+  <text x="233" y="268" font-size="2.5">ВЫПОЛНИЛ</text><text x="233" y="272" font-size="2.8" textLength="96" lengthAdjust="spacingAndGlyphs">Данилов Федор Алексеевич</text>
+  <text x="335" y="268" font-size="2.5">МАСШТАБ</text><text x="378" y="272" font-size="3.0">СМ. ВИДЫ</text>
+  <text x="233" y="280" font-size="2.5">ПРОЕКЦИЯ</text><text x="282" y="280" font-size="2.5">ЕСКД, 1-Й УГОЛ</text>
+  <text x="335" y="280" font-size="2.5">ЛИСТ</text><text x="378" y="280" font-size="3.0">3 / 4</text>
+  <text x="233" y="289" font-size="2.3">ОСИ И ПОЗИЦИИ — ПО CAD-МОДЕЛИ</text>
+ </g>
+ <g id="позиции"><path d="M120.00,92.89 L139.89,131.26" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="139.89,131.26 138.22,130.21 140.00,129.29" fill="#111"/><circle cx="120.00" cy="89.29" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="120.00" y="89.39" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">1</text></g><g id="позиции"><path d="M310.00,88.49 L329.89,121.37" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="329.89,121.37 328.16,120.43 329.87,119.40" fill="#111"/><circle cx="310.00" cy="84.89" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="310.00" y="84.99" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">7</text></g><g id="позиции"><path d="M120.00,193.80 L108.88,236.80" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="108.88,236.80 108.34,234.90 110.27,235.40" fill="#111"/><circle cx="120.00" cy="190.20" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="120.00" y="190.30" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">10</text></g>
+</svg>

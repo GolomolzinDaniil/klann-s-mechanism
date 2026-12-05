@@ -1,0 +1,384 @@
+# -*- coding: utf-8 -*-
+"""Create three TechDraw assembly sheets and one specification sheet.
+
+The macro works on the active document, saves a separate copy first, and leaves
+the original crab.FCStd file untouched on disk.
+"""
+
+import os
+import re
+import time
+import csv
+import math
+import xml.sax.saxutils as saxutils
+
+import FreeCAD as App
+import FreeCADGui as Gui
+
+
+AUTHOR = "Данилов Федор Алексеевич"
+
+
+def safe_name(value):
+    value = value.strip().replace(" ", "_")
+    value = re.sub(r"[^0-9A-Za-zА-Яа-яЁё_-]+", "_", value)
+    value = re.sub(r"_+", "_", value).strip("_")
+    return value or "Чертеж"
+
+
+def make_template(title, note, overlay_svg="", sheet_label="1 / 4"):
+    title = saxutils.escape(title)
+    note = saxutils.escape(note)
+    author = saxutils.escape(AUTHOR)
+    return '''<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm"
+     viewBox="0 0 420 297" version="1.1">
+  <g fill="none" stroke="#000000" stroke-width="0.35">
+    <rect x="20" y="5" width="395" height="287"/>
+    <rect x="230" y="237" width="185" height="55"/>
+    <path d="M230 249 H415 M230 261 H415 M230 273 H415 M230 283 H415
+             M332 249 V292 M375 261 V292 M280 273 V292"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" fill="#000000">
+    <text x="23" y="13" font-size="4.5" font-weight="bold">{0}</text>
+    <text x="23" y="20" font-size="3.0">{1}</text>
+    <text x="233" y="244" font-size="2.5">ИЗДЕЛИЕ</text>
+    <text x="270" y="244" font-size="3.2">КРАБ</text>
+    <text x="335" y="244" font-size="2.5">ОБОЗНАЧЕНИЕ</text>
+    <text x="378" y="244" font-size="2.8">КР-СБ</text>
+    <text x="233" y="256" font-size="2.5">НАИМЕНОВАНИЕ ЧЕРТЕЖА</text>
+    <text x="233" y="259" font-size="3.0" textLength="96" lengthAdjust="spacingAndGlyphs">{0}</text>
+    <text x="335" y="256" font-size="2.5">ФОРМАТ</text>
+    <text x="378" y="259" font-size="3.0">A3</text>
+    <text x="233" y="268" font-size="2.5">ВЫПОЛНИЛ</text>
+    <text x="233" y="272" font-size="2.8" textLength="96" lengthAdjust="spacingAndGlyphs">{2}</text>
+    <text x="335" y="268" font-size="2.5">МАСШТАБ</text>
+    <text x="378" y="272" font-size="3.0">СМ. ВИДЫ</text>
+    <text x="233" y="280" font-size="2.5">ПРОЕКЦИЯ</text>
+    <text x="282" y="280" font-size="2.5">ЕСКД, 1-Й УГОЛ</text>
+    <text x="335" y="280" font-size="2.5">ЛИСТ</text>
+    <text x="378" y="280" font-size="3.0">{3}</text>
+    <text x="233" y="289" font-size="2.3">ПРОВЕРИТЬ РАЗМЕРЫ И СПЕЦИФИКАЦИЮ</text>
+  </g>
+</svg>
+'''.format(title, note, author, sheet_label).replace("</svg>", overlay_svg + "\n</svg>")
+
+
+def specification_overlay(source, position_by_name, full_page=False):
+    """Draw the specification table, normally on its own A3 sheet."""
+    if full_page:
+        x0, y0, width = 20.0, 25.0, 395.0
+        header_h, row_h = 8.0, 3.2
+        position_col, quantity_col, font_size = 18.0, 354.0, 3.2
+    else:
+        x0, y0, width = 248.0, 24.0, 164.0
+        header_h, row_h = 8.0, 2.85
+        position_col, quantity_col, font_size = 13.0, 146.0, 1.95
+    rows = []
+    rows.append('<g id="specification" font-family="DejaVu Sans, sans-serif" '
+                'fill="#000" stroke="#000" stroke-width="0.25">')
+    rows.append('<text x="{}" y="{}" font-size="3.2" font-weight="bold" '
+                'stroke="none">СПЕЦИФИКАЦИЯ</text>'.format(x0, y0))
+    table_y = y0 + 2.0
+    rows.append('<rect x="{}" y="{}" width="{}" height="{}" fill="none"/>'.format(
+        x0, table_y, width, header_h + row_h * len(source)))
+    rows.append('<path d="M{} {} V{} M{} {} V{}"/>'.format(
+        x0 + position_col, table_y, table_y + header_h + row_h * len(source),
+        x0 + quantity_col, table_y, table_y + header_h + row_h * len(source)))
+    rows.append('<path d="M{} {} H{}"/>'.format(
+        x0, table_y + header_h, x0 + width))
+    rows.append('<g font-size="{}" stroke="none">'.format(
+        3.0 if full_page else 2.15))
+    rows.append('<text x="{}" y="{}">Поз.</text>'.format(x0 + 2, table_y + 5.4))
+    rows.append('<text x="{}" y="{}">Наименование</text>'.format(
+        x0 + position_col + 2, table_y + 5.4))
+    rows.append('<text x="{}" y="{}">Кол.</text>'.format(
+        x0 + quantity_col + 2, table_y + 5.4))
+    for index, obj in enumerate(source):
+        y = table_y + header_h + row_h * index
+        number = position_by_name[obj.Name]
+        label = saxutils.escape(obj.Label)
+        rows.append('<path d="M{} {} H{}"/>'.format(x0, y + row_h, x0 + width))
+        rows.append('<text x="{}" y="{}">{}</text>'.format(x0 + 2, y + 2.4, number))
+        rows.append('<text x="{}" y="{}" font-size="{}">{}</text>'.format(
+            x0 + position_col + 2, y + 2.4, font_size, label))
+        rows.append('<text x="{}" y="{}">1</text>'.format(x0 + quantity_col + 5, y + 2.4))
+    rows.append('</g></g>')
+    return ''.join(rows)
+
+
+def get_bodies(doc):
+    bodies = []
+    for obj in doc.Objects:
+        if getattr(obj, "TypeId", "") != "PartDesign::Body":
+            continue
+        try:
+            if obj.Shape.isNull():
+                continue
+        except Exception:
+            continue
+        bodies.append(obj)
+    return bodies
+
+
+def projection_frame(source, direction):
+    """Return screen basis and projected bounds for a set of model objects."""
+    dx, dy, dz = direction
+    dlen = (dx * dx + dy * dy + dz * dz) ** 0.5
+    dx, dy, dz = dx / dlen, dy / dlen, dz / dlen
+
+    # For a top view use global Y as the vertical page direction; for other
+    # views use global Z. Project that vector onto the drawing plane.
+    up_ref = (0.0, 1.0, 0.0) if abs(dz) > 0.95 else (0.0, 0.0, 1.0)
+    dot = up_ref[0] * dx + up_ref[1] * dy + up_ref[2] * dz
+    up = (up_ref[0] - dot * dx,
+          up_ref[1] - dot * dy,
+          up_ref[2] - dot * dz)
+    ulen = (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]) ** 0.5
+    up = (up[0] / ulen, up[1] / ulen, up[2] / ulen)
+    right = (up[1] * dz - up[2] * dy,
+             up[2] * dx - up[0] * dz,
+             up[0] * dy - up[1] * dx)
+
+    try:
+        values_right = []
+        values_up = []
+        for obj in source:
+            box = obj.Shape.BoundBox
+            for x in (box.XMin, box.XMax):
+                for y in (box.YMin, box.YMax):
+                    for z in (box.ZMin, box.ZMax):
+                        values_right.append(x * right[0] + y * right[1] + z * right[2])
+                        values_up.append(x * up[0] + y * up[1] + z * up[2])
+        return (right, up, min(values_right), max(values_right),
+                min(values_up), max(values_up))
+    except Exception:
+        return (right, up, -50.0, 50.0, -50.0, 50.0)
+
+
+def view_scale(source, direction, view_name):
+    frame = projection_frame(source, direction)
+    width = max(frame[3] - frame[2], 1.0)
+    height = max(frame[5] - frame[4], 1.0)
+    area_width, area_height = (170.0, 115.0)
+    if view_name.endswith("Iso"):
+        area_width, area_height = (170.0, 70.0)
+    return max(0.05, min(area_width / width, area_height / height))
+
+
+def project_to_svg(point, source, direction, center_x, center_y, scale):
+    frame = projection_frame(source, direction)
+    right, up, min_right, max_right, min_up, max_up = frame
+    projected_right = point[0] * right[0] + point[1] * right[1] + point[2] * right[2]
+    projected_up = point[0] * up[0] + point[1] * up[1] + point[2] * up[2]
+    x = center_x + (projected_right - (min_right + max_right) / 2.0) * scale
+    y_page = center_y + (projected_up - (min_up + max_up) / 2.0) * scale
+    return (x, 297.0 - y_page)
+
+
+def triangle_points(tip_x, tip_y, angle, length=3.8, half_width=1.9):
+    tx, ty = math.cos(angle), math.sin(angle)
+    nx, ny = -ty, tx
+    base_x, base_y = tip_x - length * tx, tip_y - length * ty
+    return [(tip_x, tip_y), (base_x + half_width * nx, base_y + half_width * ny),
+            (base_x - half_width * nx, base_y - half_width * ny)]
+
+
+def svg_triangle(points):
+    return " ".join("{:.2f},{:.2f}".format(x, y) for x, y in points)
+
+
+def motion_overlay(source, gear, center_x, center_y, scale):
+    """Add a conditional clockwise input arrow to the side view."""
+    gear_box = gear.Shape.BoundBox
+    gear_center = ((gear_box.XMin + gear_box.XMax) / 2.0,
+                   (gear_box.YMin + gear_box.YMax) / 2.0,
+                   (gear_box.ZMin + gear_box.ZMax) / 2.0)
+    gear_screen = project_to_svg(gear_center, source, (0, -1, 0),
+                                 center_x, center_y, scale)
+    gear_frame = projection_frame([gear], (0, -1, 0))
+    radius = min(gear_frame[3] - gear_frame[2],
+                 gear_frame[5] - gear_frame[4]) * scale * 0.62
+    radius = max(6.0, min(radius, 20.0))
+    cx, cy = gear_screen
+    start_angle = math.radians(135.0)
+    end_angle = math.radians(45.0)
+    sx = cx + radius * math.cos(start_angle)
+    sy = cy + radius * math.sin(start_angle)
+    ex = cx + radius * math.cos(end_angle)
+    ey = cy + radius * math.sin(end_angle)
+    rotation_arrow = (
+        '<path d="M{:.2f},{:.2f} A{:.2f},{:.2f} 0 1 1 {:.2f},{:.2f}" '
+        'fill="none" stroke="#b02020" stroke-width="0.75"/>'.format(
+            sx, sy, radius, radius, ex, ey)
+        + '<polygon points="{}" fill="#b02020"/>'.format(
+            svg_triangle(triangle_points(ex, ey, math.radians(135.0))))
+    )
+    return '<g id="motion-annotations">' + rotation_arrow + '</g>'
+
+
+def add_view(doc, page, source, name, direction, x, y):
+    view = doc.addObject("TechDraw::DrawViewPart", name)
+    page.addView(view)
+    view.Source = source
+    view.Direction = App.Vector(direction[0], direction[1], direction[2])
+    if name.endswith("Top"):
+        view.Caption = "Вид сверху"
+    elif name.endswith("Iso"):
+        view.Caption = "Вид сверху по диагонали"
+    else:
+        view.Caption = "Вид сбоку"
+    # Compute each scale automatically for its own region on the sheet.
+    view.ScaleType = "Custom"
+    view.Scale = view_scale(source, direction, name)
+    view.X = x
+    view.Y = y
+    return view
+
+
+def add_sheet(doc, out_dir, index, title, note, sources, views,
+              overlay_svg="", sheet_label=None):
+    page_name = "CrabAssemblyPage{:02d}".format(index)
+    template_name = "CrabAssemblyTemplate{:02d}".format(index)
+    page = doc.addObject("TechDraw::DrawPage", page_name)
+    template = doc.addObject("TechDraw::DrawSVGTemplate", template_name)
+    svg_path = os.path.join(out_dir, "{:02d}_{}.svg".format(index, safe_name(title)))
+    with open(svg_path, "w", encoding="utf-8") as svg_file:
+        svg_file.write(make_template(title, note, overlay_svg,
+                                     sheet_label or "{} / 4".format(index)))
+    template.Template = svg_path
+    page.Template = template
+
+    # TechDraw reads the page dimensions when its page view is first shown.
+    page.Visibility = False
+    page.Visibility = True
+    for view_data in views:
+        add_view(doc, page, sources, view_data[0], view_data[1],
+                 view_data[2], view_data[3])
+    doc.recompute()
+    return page
+
+
+def main():
+    doc = App.ActiveDocument
+    if doc is None:
+        raise RuntimeError("Откройте crab.FCStd, затем запустите макрос.")
+    if not doc.FileName:
+        raise RuntimeError("Сначала сохраните модель crab.FCStd на диск.")
+    if any(getattr(obj, "TypeId", "") == "TechDraw::DrawPage"
+           and obj.Name.startswith("CrabAssemblyPage") for obj in doc.Objects):
+        raise RuntimeError(
+            "В документе уже есть страницы CrabAssembly. "
+            "Для нового запуска заново откройте исходный crab.FCStd.")
+
+    bodies = get_bodies(doc)
+    if not bodies:
+        raise RuntimeError("В модели не найдены непустые детали PartDesign Body.")
+
+    # One representative front-right leg. The separate bushings are omitted:
+    # the source model places them away from the assembled linkage.
+    leg_prefixes = ("нога право перед 1.",)
+    leg_mechanism_names = ("крут шестерня право", "шестерня право 1",
+                           "стенка право внутреняя")
+    leg_mechanism = [o for o in bodies
+                     if o.Label.lower().startswith(leg_prefixes)
+                     or o.Label.lower() in leg_mechanism_names]
+    drive_words = ("мотор", "батар", "шестер", "крут", "штырь",
+                   "стенка право внутреняя", "стенка лево внутреняя")
+    drive = [o for o in bodies
+             if any(word in o.Label.lower() for word in drive_words)]
+    if len(leg_mechanism) < 6 or not drive:
+        raise RuntimeError(
+            "Не удалось найти выбранную ногу или привод по названиям в модели. "
+            "Проверьте названия Body и повторите запуск.")
+
+    original_path = doc.FileName
+    base_dir = os.path.dirname(original_path)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    out_dir = os.path.join(base_dir, "Сборочные_чертежи_краба_" + stamp)
+    os.makedirs(out_dir)
+    copy_path = os.path.join(out_dir, "Краб_сборочные_чертежи.FCStd")
+
+    # SaveAs first so all drawing work happens in a copy of the source model.
+    doc.saveAs(copy_path)
+
+    leg_views = [
+        ("LegsFront", (0, -1, 0), 120, 168),
+        ("LegsTop", (0, 0, 1), 310, 168),
+        ("LegsIso", (1, -1, 1), 120, 70),
+    ]
+    drive_views = [
+        ("DriveSide", (0, -1, 0), 120, 168),
+        ("DriveTop", (0, 0, 1), 310, 168),
+        ("DriveIso", (1, -1, 1), 120, 70),
+    ]
+    full_views = [
+        ("CrabFront", (0, -1, 0), 120, 168),
+        ("CrabTop", (0, 0, 1), 310, 168),
+        ("CrabIso", (1, -1, 1), 120, 70),
+    ]
+    all_items = {obj.Name: i for i, obj in enumerate(bodies, 1)}
+
+    drive_gear = next(o for o in leg_mechanism
+                      if o.Label.lower() == "крут шестерня право")
+    leg_side_scale = view_scale(leg_mechanism, (0, -1, 0), "LegsFront")
+    leg_motion_svg = motion_overlay(leg_mechanism, drive_gear, 120, 168,
+                                    leg_side_scale)
+
+    add_sheet(doc, out_dir, 1, "МЕХАНИЗМ ОДНОЙ НОГИ",
+              "",
+              leg_mechanism, leg_views,
+              leg_motion_svg)
+    doc.save()
+    add_sheet(doc, out_dir, 2, "СБОРКА ПРИВОДА В КОРОБКЕ",
+              "", drive, drive_views)
+    doc.save()
+    add_sheet(doc, out_dir, 3, "ОБЩИЙ СБОРОЧНЫЙ ЧЕРТЕЖ",
+              "", bodies, full_views)
+    doc.save()
+
+    specification_positions = dict((obj.Name, all_items[obj.Name]) for obj in bodies)
+    add_sheet(doc, out_dir, 4, "СПЕЦИФИКАЦИЯ", "", [], [],
+              specification_overlay(bodies, specification_positions, full_page=True),
+              "4 / 4")
+    doc.save()
+
+    # A convenient index for assigning item numbers and making a specification.
+    csv_path = os.path.join(out_dir, "Состав_модели.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as csv_file:
+        writer = csv.writer(csv_file, delimiter=";")
+        writer.writerow(["Поз.", "Группа", "Имя объекта", "Название детали", "Кол."])
+        for number, obj in enumerate(bodies, 1):
+            group = ("Механизм одной ноги" if obj in leg_mechanism else
+                     ("Сборка привода" if obj in drive else "Общий состав"))
+            writer.writerow([number, group, obj.Name, obj.Label, 1])
+
+    Gui.activeDocument().activeView().fitAll()
+    App.Console.PrintMessage(
+        "Созданы четыре страницы TechDraw и копия модели:\n{}\n".format(copy_path))
+    App.Console.PrintMessage(
+        "Папка с чертежами и перечнем деталей: {}\n".format(out_dir))
+    try:
+        from PySide import QtWidgets
+    except ImportError:
+        from PySide6 import QtWidgets
+    QtWidgets.QMessageBox.information(
+        None, "Сборочные чертежи краба",
+        "Созданы 4 страницы TechDraw в копии модели.\n\n"
+        "Папка результата:\n{}\n\n"
+        "Спецификация вынесена на отдельный лист. Номера позиций указаны в таблице и CSV, "
+        "но не проставлены выносками на видах.\n"
+        "Откройте страницы двойным щелчком по ним в дереве модели.\n"
+        "Проверьте таблицу спецификации и названия деталей."
+        .format(out_dir))
+
+
+try:
+    main()
+except Exception as error:
+    App.Console.PrintError("Ошибка макроса сборочных чертежей: {}\n".format(error))
+    try:
+        from PySide import QtWidgets
+    except ImportError:
+        from PySide6 import QtWidgets
+    QtWidgets.QMessageBox.critical(None, "Ошибка макроса", str(error))

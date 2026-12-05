@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" version="1.1">
+ <g fill="none" stroke="#000" stroke-width="0.35">
+  <rect x="20" y="5" width="395" height="287"/>
+  <rect x="230" y="237" width="185" height="55"/>
+  <path d="M230 249 H415 M230 261 H415 M230 273 H415 M230 283 H415 M332 249 V292 M375 261 V292 M280 273 V292"/>
+ </g>
+ <g font-family="DejaVu Sans, sans-serif" fill="#000">
+  <text x="23" y="13" font-size="4.4" font-weight="bold">ПРИВОД ВНУТРИ КОРПУСА</text>
+  <text x="23" y="20" font-size="2.8">Половины оболочки сняты для обзора: двигатель, батарея, зубчатая передача и опорные стенки.</text>
+  <text x="233" y="244" font-size="2.5">ИЗДЕЛИЕ</text><text x="270" y="244" font-size="3.2">КРАБ</text>
+  <text x="335" y="244" font-size="2.5">ОБОЗНАЧЕНИЕ</text><text x="378" y="244" font-size="2.8">КР-СБ</text>
+  <text x="233" y="256" font-size="2.5">НАИМЕНОВАНИЕ ЧЕРТЕЖА</text>
+  <text x="233" y="259" font-size="3.0" textLength="96" lengthAdjust="spacingAndGlyphs">ПРИВОД ВНУТРИ КОРПУСА</text>
+  <text x="335" y="256" font-size="2.5">ФОРМАТ</text><text x="378" y="259" font-size="3.0">A3</text>
+  <text x="233" y="268" font-size="2.5">ВЫПОЛНИЛ</text><text x="233" y="272" font-size="2.8" textLength="96" lengthAdjust="spacingAndGlyphs">Данилов Федор Алексеевич</text>
+  <text x="335" y="268" font-size="2.5">МАСШТАБ</text><text x="378" y="272" font-size="3.0">СМ. ВИДЫ</text>
+  <text x="233" y="280" font-size="2.5">ПРОЕКЦИЯ</text><text x="282" y="280" font-size="2.5">ЕСКД, 1-Й УГОЛ</text>
+  <text x="335" y="280" font-size="2.5">ЛИСТ</text><text x="378" y="280" font-size="3.0">2 / 4</text>
+  <text x="233" y="289" font-size="2.3">ОСИ И ПОЗИЦИИ — ПО CAD-МОДЕЛИ</text>
+ </g>
+ <g id="позиции"><path d="M77.50,89.08 L147.80,139.94" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="147.80,139.94 145.84,139.76 147.01,138.14" fill="#111"/><circle cx="77.50" cy="85.48" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="77.50" y="85.58" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">2</text><path d="M120.00,89.08 L110.44,139.94" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="110.44,139.94 109.78,138.09 111.74,138.46" fill="#111"/><circle cx="120.00" cy="85.48" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="120.00" y="85.58" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">3</text><path d="M162.50,89.08 L94.60,139.94" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="94.60,139.94 95.36,138.12 96.56,139.73" fill="#111"/><circle cx="162.50" cy="85.48" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="162.50" y="85.58" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">4</text></g><g id="позиции"><path d="M286.96,71.30 L289.33,132.00" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="289.33,132.00 288.26,130.34 290.26,130.26" fill="#111"/><circle cx="286.96" cy="67.70" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="286.96" y="67.80" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">5</text><path d="M333.04,71.30 L324.21,132.00" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="324.21,132.00 323.47,130.17 325.45,130.46" fill="#111"/><circle cx="333.04" cy="67.70" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="333.04" y="67.80" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">6</text></g><g id="позиции"><path d="M106.42,193.80 L103.86,241.33" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="103.86,241.33 102.95,239.58 104.95,239.69" fill="#111"/><circle cx="106.42" cy="190.20" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="106.42" y="190.30" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">8</text><path d="M133.58,193.80 L103.85,241.32" fill="none" stroke="#111" stroke-width="0.32"/><polygon points="103.85,241.32 103.90,239.35 105.60,240.41" fill="#111"/><circle cx="133.58" cy="190.20" r="3.8" fill="#fff" stroke="#111" stroke-width="0.45"/><text x="133.58" y="190.30" text-anchor="middle" dominant-baseline="central" font-family="DejaVu Sans, sans-serif" font-size="3.2" fill="#000">9</text></g>
+</svg>
